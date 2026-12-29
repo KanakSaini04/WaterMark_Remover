@@ -19,7 +19,7 @@ from typing import Dict, Optional
 
 import cv2
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageOps
 
 import sys
 
@@ -77,6 +77,68 @@ class LamaOnnxInpainter:
         self.active_provider = actual[0] if actual else "CPUExecutionProvider"
         return self._session
 
+    def _inpaint_square_crop(
+        self,
+        session,
+        image_rgb: np.ndarray,
+        bin_mask: np.ndarray,
+        x1: int,
+        y1: int,
+        x2: int,
+        y2: int,
+    ) -> np.ndarray:
+        """Run LaMa on a single 1:1 aspect-ratio padded crop around a mask region."""
+        h, w = image_rgb.shape[:2]
+        bw, bh = x2 - x1, y2 - y1
+        # Add generous surrounding context while keeping a 1:1 square (no squishing!)
+        pad = max(96, int(max(bw, bh) * 0.65))
+        side = max(bw, bh) + pad * 2
+        side = min(side, max(h, w, 512))
+
+        cx = (x1 + x2) // 2
+        cy = (y1 + y2) // 2
+        sx1 = cx - side // 2
+        sy1 = cy - side // 2
+        sx2 = sx1 + side
+        sy2 = sy1 + side
+
+        # Pad with reflected pixels if crop extends past an image edge/corner
+        pad_l = max(0, -sx1)
+        pad_t = max(0, -sy1)
+        pad_r = max(0, sx2 - w)
+        pad_b = max(0, sy2 - h)
+
+        ix1, iy1 = max(0, sx1), max(0, sy1)
+        ix2, iy2 = min(w, sx2), min(h, sy2)
+
+        crop_rgb = image_rgb[iy1:iy2, ix1:ix2]
+        crop_mask = bin_mask[iy1:iy2, ix1:ix2]
+        if pad_l or pad_t or pad_r or pad_b:
+            crop_rgb = cv2.copyMakeBorder(crop_rgb, pad_t, pad_b, pad_l, pad_r, cv2.BORDER_REFLECT_101)
+            crop_mask = cv2.copyMakeBorder(crop_mask, pad_t, pad_b, pad_l, pad_r, cv2.BORDER_CONSTANT, value=0)
+
+        ch, cw = crop_rgb.shape[:2]
+        target = 512
+        interp_down = cv2.INTER_AREA if max(ch, cw) > target else cv2.INTER_CUBIC
+        img_512 = cv2.resize(crop_rgb, (target, target), interpolation=interp_down)
+        mask_512 = cv2.resize(crop_mask, (target, target), interpolation=cv2.INTER_NEAREST)
+
+        img_tensor = np.transpose(img_512.astype(np.float32) / 255.0, (2, 0, 1))[np.newaxis, ...]
+        mask_tensor = (mask_512 > 127).astype(np.float32)[np.newaxis, np.newaxis, ...]
+
+        inputs = session.get_inputs()
+        outputs = session.run(None, {inputs[0].name: img_tensor, inputs[1].name: mask_tensor})
+        res = np.transpose(outputs[0][0], (1, 2, 0))
+        if res.max() <= 1.5:
+            res = res * 255.0
+        res_u8 = np.clip(res, 0, 255).astype(np.uint8)
+        res_crop = cv2.resize(res_u8, (cw, ch), interpolation=cv2.INTER_CUBIC)
+
+        # Strip border padding back to exact image slice
+        ry1, ry2 = pad_t, ch - pad_b
+        rx1, rx2 = pad_l, cw - pad_r
+        return res_crop[ry1:ry2, rx1:rx2]
+
     def inpaint(self, image_bgr: np.ndarray, mask: np.ndarray) -> np.ndarray:
         session = self._load()
         orig_h, orig_w = image_bgr.shape[:2]
@@ -85,27 +147,53 @@ class LamaOnnxInpainter:
         if bin_mask.max() == 0:
             return image_bgr.copy()
 
-        bin_mask = cv2.dilate(bin_mask, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7)), iterations=1)
-
-        target = 512
+        # Subtle dilation so anti-aliased watermark fringes are cleanly covered
+        bin_mask = cv2.dilate(bin_mask, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)), iterations=1)
         rgb = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2RGB)
-        img_resized = cv2.resize(rgb, (target, target), interpolation=cv2.INTER_AREA)
-        mask_resized = cv2.resize(bin_mask, (target, target), interpolation=cv2.INTER_NEAREST)
+        out_rgb = rgb.copy()
 
-        img_tensor = np.transpose(img_resized.astype(np.float32) / 255.0, (2, 0, 1))[np.newaxis, ...]
-        mask_tensor = (mask_resized > 127).astype(np.float32)[np.newaxis, np.newaxis, ...]
+        # Find bounding box of masked area; if multiple separate regions, keep 1:1 local crop per region
+        ys, xs = np.where(bin_mask > 127)
+        x1, y1, x2, y2 = int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
 
-        inputs = session.get_inputs()
-        outputs = session.run(None, {inputs[0].name: img_tensor, inputs[1].name: mask_tensor})
-        result = np.transpose(outputs[0][0], (1, 2, 0))
-        if result.max() <= 1.5:
-            result = result * 255.0
-        result_bgr = cv2.cvtColor(np.clip(result, 0, 255).astype(np.uint8), cv2.COLOR_RGB2BGR)
-        result_full = cv2.resize(result_bgr, (orig_w, orig_h), interpolation=cv2.INTER_CUBIC)
+        # If image is large and mask covers distinct small spots, process each connected cluster
+        num_labels, labels, stats, _ = cv2.connectedComponentsWithStats(bin_mask, connectivity=8)
+        use_clusters = (num_labels > 2) and (max(x2 - x1, y2 - y1) > 420) and (num_labels <= 6)
 
-        alpha = cv2.GaussianBlur((bin_mask > 127).astype(np.float32), (7, 7), 0)[..., np.newaxis]
-        blended = result_full.astype(np.float32) * alpha + image_bgr.astype(np.float32) * (1.0 - alpha)
-        return np.clip(blended, 0, 255).astype(np.uint8)
+        if use_clusters:
+            for i in range(1, num_labels):
+                bx = int(stats[i, cv2.CC_STAT_LEFT])
+                by = int(stats[i, cv2.CC_STAT_TOP])
+                bw = int(stats[i, cv2.CC_STAT_WIDTH])
+                bh = int(stats[i, cv2.CC_STAT_HEIGHT])
+                c_mask = np.where(labels == i, 255, 0).astype(np.uint8)
+                pad_l, pad_t, pad_r, pad_b = self._crop_bounds(orig_w, orig_h, bx, by, bx + bw, by + bh)
+                patch = self._inpaint_square_crop(session, out_rgb, c_mask, bx, by, bx + bw, by + bh)
+                ix1, iy1, ix2, iy2 = pad_l, pad_t, pad_r, pad_b
+                alpha = cv2.GaussianBlur((c_mask[iy1:iy2, ix1:ix2] > 127).astype(np.float32), (7, 7), 0)[..., np.newaxis]
+                out_rgb[iy1:iy2, ix1:ix2] = np.clip(
+                    patch.astype(np.float32) * alpha + out_rgb[iy1:iy2, ix1:ix2].astype(np.float32) * (1.0 - alpha),
+                    0, 255,
+                ).astype(np.uint8)
+        else:
+            ix1, iy1, ix2, iy2 = self._crop_bounds(orig_w, orig_h, x1, y1, x2, y2)
+            patch = self._inpaint_square_crop(session, rgb, bin_mask, x1, y1, x2, y2)
+            alpha = cv2.GaussianBlur((bin_mask[iy1:iy2, ix1:ix2] > 127).astype(np.float32), (7, 7), 0)[..., np.newaxis]
+            out_rgb[iy1:iy2, ix1:ix2] = np.clip(
+                patch.astype(np.float32) * alpha + rgb[iy1:iy2, ix1:ix2].astype(np.float32) * (1.0 - alpha),
+                0, 255,
+            ).astype(np.uint8)
+
+        return cv2.cvtColor(out_rgb, cv2.COLOR_RGB2BGR)
+
+    @staticmethod
+    def _crop_bounds(w: int, h: int, x1: int, y1: int, x2: int, y2: int) -> tuple[int, int, int, int]:
+        bw, bh = x2 - x1, y2 - y1
+        pad = max(96, int(max(bw, bh) * 0.65))
+        side = min(max(bw, bh) + pad * 2, max(h, w, 512))
+        cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
+        sx1, sy1 = cx - side // 2, cy - side // 2
+        return max(0, sx1), max(0, sy1), min(w, sx1 + side), min(h, sy1 + side)
 
 
 _lama_instance: Optional[LamaOnnxInpainter] = None
@@ -401,19 +489,18 @@ def inspect_file_metadata(path: str | os.PathLike) -> Dict[str, str]:
 
 
 def load_image_unicode(path: str | os.PathLike) -> Optional[np.ndarray]:
-    data = np.fromfile(str(path), dtype=np.uint8)
-    if data.size == 0:
-        return None
-    img = cv2.imdecode(data, cv2.IMREAD_COLOR)
-    if img is not None:
-        return img
-    # Fallback via Pillow for TIFF/extra formats
+    # Use Pillow + exif_transpose first so phone JPEGs with EXIF rotation never load sideways
     try:
         with Image.open(path) as im:
+            im = ImageOps.exif_transpose(im)
             rgb = im.convert("RGB")
             return cv2.cvtColor(np.array(rgb), cv2.COLOR_RGB2BGR)
     except Exception:
+        pass
+    data = np.fromfile(str(path), dtype=np.uint8)
+    if data.size == 0:
         return None
+    return cv2.imdecode(data, cv2.IMREAD_COLOR)
 
 
 def save_image_unicode(

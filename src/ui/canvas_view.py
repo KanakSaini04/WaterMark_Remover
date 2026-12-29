@@ -456,8 +456,16 @@ class ResolveViewerCanvas(tk.Canvas):
         draw_y = int(round(oy + sy1 * scale))
         interp = cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR
 
+        if self.view_mode in ("original", "split"):
+            if self.original_bgr is None:
+                orig_full = self.current_bgr
+            elif self.original_bgr.shape[:2] != (h, w):
+                orig_full = cv2.resize(self.original_bgr, (w, h), interpolation=cv2.INTER_AREA)
+            else:
+                orig_full = self.original_bgr
+
         if self.view_mode == "original":
-            crop = self.original_bgr[sy1:sy2, sx1:sx2]
+            crop = orig_full[sy1:sy2, sx1:sx2]
             display = cv2.resize(crop, (dw, dh), interpolation=interp)
         elif self.view_mode == "mask":
             if self.mask is not None:
@@ -467,7 +475,7 @@ class ResolveViewerCanvas(tk.Canvas):
             else:
                 display = np.zeros((dh, dw, 3), dtype=np.uint8)
         elif self.view_mode == "split":
-            orig_s = cv2.resize(self.original_bgr[sy1:sy2, sx1:sx2], (dw, dh), interpolation=interp)
+            orig_s = cv2.resize(orig_full[sy1:sy2, sx1:sx2], (dw, dh), interpolation=interp)
             curr_s = cv2.resize(self.current_bgr[sy1:sy2, sx1:sx2], (dw, dh), interpolation=interp)
             split_canvas_x = ox + int(nw * self.split_pos)
             local_sx = max(0, min(dw, split_canvas_x - draw_x))

@@ -64,12 +64,14 @@ class PDFDocumentHandler:
         indices = range(self.page_count) if apply_all else [page_index]
         for idx in indices:
             page = self.doc.load_page(idx)
+            removed_on_page = 0
             for annot in list(page.annots() or []):
                 atype = annot.type[1].lower() if annot.type else ""
                 if atype in ("stamp", "watermark", "freetext", "ink"):
                     page.delete_annot(annot)
+                    removed_on_page += 1
                     removed += 1
-            if idx in self.edited_pages and removed > 0:
+            if idx in self.edited_pages and removed_on_page > 0:
                 self.edited_pages.pop(idx, None)
         return removed
 
