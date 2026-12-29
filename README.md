@@ -10,9 +10,19 @@
 
 A DaVinci Resolve-style Windows desktop app for removing watermarks, editing images, scrubbing hidden metadata (EXIF/XMP/PDF history), and exporting fresh local files — **zero cloud calls, nothing leaves your PC.**
 
-[Quick Start](#quick-start) · [How It Works](#how-it-works) · [Tools & Formats](#tools--formats) · [Project Structure](#project-structure) · [Rebuild EXE](#rebuild-watermarkstudioexe-optional)
+[Quick Start](#quick-start) · [How It Works](#how-it-works) · [Tools & Formats](#tools--formats) · [Docs](docs/PRD.md) · [Project Structure](#project-structure) · [Rebuild EXE](#rebuild-watermarkstudioexe-optional)
 
 </div>
+
+---
+
+## Documentation
+
+- [PRD](docs/PRD.md) — Product goals, scope, features & user flow
+- [SRS](docs/SRS.md) — Functional (`FR-01..12`) & non-functional (`NFR-01..06`) specs
+- [Architecture](docs/ARCHITECTURE.md) — UI, engines, threading, sanitization & packaging
+- [User Guide](docs/USER_GUIDE.md) — Step-by-step usage & troubleshooting
+- [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT License](LICENSE)
 
 ---
 

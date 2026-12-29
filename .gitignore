@@ -1,7 +1,9 @@
 # Build & packaging outputs
 build/
 dist/
+dist_v*/
 *.spec
+*.exe
 __pycache__/
 *.py[cod]
 .venv/
