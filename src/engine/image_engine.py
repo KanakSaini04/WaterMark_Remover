@@ -251,7 +251,7 @@ def create_before_after_comparison(
     out = cleaned_bgr.copy()
     out[:, :sx] = orig[:, :sx]
     # Amber divider line
-    cv2.line(out, (sx, 0), (sx, h), (56, 122, 224), max(2, w // 400))
+    cv2.line(out, (sx, 0), (sx, h), (246, 130, 59), max(2, w // 400))
     # Subtle corner labels
     font_scale = max(0.5, min(1.4, w / 900.0))
     thick = max(1, int(font_scale * 2))

@@ -243,7 +243,7 @@ class ResolveViewerCanvas(tk.Canvas):
             return
         x, y = self._hover_pos
         r = max(4, int((self.brush_size / 2) * self._scale))
-        color = "#e07a38" if self.tool == "brush" else "#4da3d9"
+        color = "#3b82f6" if self.tool == "brush" else "#4da3d9"
         self.create_oval(
             x - r, y - r, x + r, y + r,
             outline=color, width=1.5, tags="brush_cursor",
@@ -295,7 +295,7 @@ class ResolveViewerCanvas(tk.Canvas):
                 self.delete(self._box_rect_id)
             self._box_rect_id = self.create_rectangle(
                 event.x, event.y, event.x, event.y,
-                outline="#e07a38", width=2, dash=(6, 3),
+                outline="#3b82f6", width=2, dash=(6, 3),
             )
 
     def _on_drag(self, event) -> None:
@@ -352,65 +352,87 @@ class ResolveViewerCanvas(tk.Canvas):
         if self.on_mask_change:
             self.on_mask_change()
 
+    def _round_rect(self, x1: int, y1: int, x2: int, y2: int, r: int = 14, **kwargs) -> int:
+        r = max(2, min(r, (x2 - x1) // 2, (y2 - y1) // 2))
+        pts = [
+            x1 + r, y1,
+            x2 - r, y1,
+            x2, y1,
+            x2, y1 + r,
+            x2, y2 - r,
+            x2, y2,
+            x2 - r, y2,
+            x1 + r, y2,
+            x1, y2,
+            x1, y2 - r,
+            x1, y1 + r,
+            x1, y1,
+        ]
+        return self.create_polygon(pts, smooth=True, **kwargs)
+
     def _draw_empty_dropzone(self, cw: int, ch: int) -> None:
         # Subtle viewfinder corner ticks
-        m = 22
-        t = 16
-        tick_col = "#242428"
-        self.create_line(m, m + t, m, m, m + t, m, fill=tick_col, width=1.5)
-        self.create_line(cw - m - t, m, cw - m, m, cw - m, m + t, fill=tick_col, width=1.5)
-        self.create_line(m, ch - m - t, m, ch - m, m + t, ch - m, fill=tick_col, width=1.5)
-        self.create_line(cw - m - t, ch - m, cw - m, ch - m, cw - m, ch - m - t, fill=tick_col, width=1.5)
+        m = 26
+        t = 20
+        tick_col = "#2b2d36"
+        self.create_line(m, m + t, m, m, m + t, m, fill=tick_col, width=2)
+        self.create_line(cw - m - t, m, cw - m, m, cw - m, m + t, fill=tick_col, width=2)
+        self.create_line(m, ch - m - t, m, ch - m, m + t, ch - m, fill=tick_col, width=2)
+        self.create_line(cw - m - t, ch - m, cw - m, ch - m, cw - m, ch - m - t, fill=tick_col, width=2)
 
-        bw = min(460, max(280, cw - 80))
-        bh = min(250, max(190, ch - 80))
+        bw = min(540, max(320, cw - 90))
+        bh = min(300, max(220, ch - 90))
         x1, y1 = (cw - bw) // 2, (ch - bh) // 2
         x2, y2 = x1 + bw, y1 + bh
         self._dropzone_bounds = (x1, y1, x2, y2)
 
-        border_col = "#e07a38" if self._dropzone_hover else "#32333a"
-        fill_col = "#151417" if self._dropzone_hover else "#111113"
-        self.create_rectangle(x1, y1, x2, y2, fill=fill_col, outline=border_col, width=1.5, dash=(8, 5))
+        border_col = "#3b82f6" if self._dropzone_hover else "#32343e"
+        fill_col = "#141822" if self._dropzone_hover else "#121215"
+        self._round_rect(x1, y1, x2, y2, r=20, fill=fill_col, outline=border_col, width=2)
 
         cx, cy = cw // 2, ch // 2
 
         # Upload/drop icon badge circle
-        ir = 28
-        icon_bg = "#2a2018" if self._dropzone_hover else "#1c1d22"
-        icon_fg = "#e07a38" if self._dropzone_hover else "#4da3d9"
-        self.create_oval(cx - ir, cy - 68 - ir, cx + ir, cy - 68 + ir, fill=icon_bg, outline=border_col, width=1)
-        self.create_text(cx, cy - 69, text="＋", fill=icon_fg, font=("Segoe UI", 22, "bold"))
+        ir = 34
+        icon_bg = "#17253d" if self._dropzone_hover else "#191c24"
+        icon_fg = "#60a5fa" if self._dropzone_hover else "#3b82f6"
+        icon_ring = "#3b82f6" if self._dropzone_hover else "#2a3852"
+        self.create_oval(cx - ir - 5, cy - 76 - ir - 5, cx + ir + 5, cy - 76 + ir + 5, fill="", outline="#1e293b", width=1.5)
+        self.create_oval(cx - ir, cy - 76 - ir, cx + ir, cy - 76 + ir, fill=icon_bg, outline=icon_ring, width=2)
+        self.create_text(cx, cy - 77, text="＋", fill=icon_fg, font=("Segoe UI", 26, "bold"))
 
         self.create_text(
-            cx, cy - 16,
+            cx, cy - 14,
             text="DROP FILES OR FOLDERS HERE",
-            fill="#e8e8ea",
-            font=("Segoe UI", 13, "bold"),
+            fill="#f1f5f9",
+            font=("Segoe UI", 16, "bold"),
         )
         self.create_text(
-            cx, cy + 10,
+            cx, cy + 16,
             text="Click to browse  •  Paste image with Ctrl+V",
-            fill="#8e9098",
-            font=("Segoe UI", 10),
+            fill="#9499a6",
+            font=("Segoe UI", 11),
         )
 
         # Format pills
         pills = ["PNG", "JPG", "WebP", "TIFF", "BMP", "PDF"]
-        pw, gap = 46, 6
+        pw, gap = 54, 8
         total_w = len(pills) * pw + (len(pills) - 1) * gap
         px = cx - total_w // 2
-        py = cy + 38
+        py = cy + 48
         for label in pills:
-            col = "#e07a38" if label == "PDF" else "#a8b0bc"
-            self.create_rectangle(px, py, px + pw, py + 22, fill="#1b1c20", outline="#2d2f36", width=1)
-            self.create_text(px + pw // 2, py + 11, text=label, fill=col, font=("Segoe UI", 8, "bold"))
+            col = "#60a5fa" if label == "PDF" else "#cbd5e1"
+            pbg = "#17253d" if label == "PDF" else "#1b1d24"
+            pout = "#2c4c7e" if label == "PDF" else "#2e313b"
+            self._round_rect(px, py, px + pw, py + 26, r=7, fill=pbg, outline=pout, width=1)
+            self.create_text(px + pw // 2, py + 13, text=label, fill=col, font=("Segoe UI", 9, "bold"))
             px += pw + gap
 
         self.create_text(
-            cx, y2 - 20,
+            cx, y2 - 24,
             text="100% OFFLINE  •  ZERO UPLOADS  •  AI + OCR READY",
-            fill="#565861",
-            font=("Segoe UI", 8, "bold"),
+            fill="#606573",
+            font=("Segoe UI", 9, "bold"),
         )
 
     def refresh(self) -> None:
@@ -489,7 +511,7 @@ class ResolveViewerCanvas(tk.Canvas):
                 m_small = cv2.resize(m_crop, (dw, dh), interpolation=cv2.INTER_NEAREST)
                 m_bool = m_small > 127
                 overlay = display.copy()
-                overlay[m_bool] = (56, 122, 224)
+                overlay[m_bool] = (246, 130, 59)
                 display = cv2.addWeighted(overlay, 0.45, display, 0.55, 0)
 
         self.create_rectangle(ox - 1, oy - 1, ox + nw + 1, oy + nh + 1, outline="#2c2d33", width=1)
@@ -500,13 +522,13 @@ class ResolveViewerCanvas(tk.Canvas):
         if self.view_mode == "split":
             split_x = ox + int(nw * self.split_pos)
             if 0 <= split_x <= cw:
-                self.create_line(split_x, max(0, oy), split_x, min(ch, oy + nh), fill="#e07a38", width=2)
+                self.create_line(split_x, max(0, oy), split_x, min(ch, oy + nh), fill="#3b82f6", width=2)
                 self.create_oval(
                     split_x - 9, oy + nh // 2 - 9, split_x + 9, oy + nh // 2 + 9,
-                    fill="#e07a38", outline="#0b0b0c", width=2,
+                    fill="#3b82f6", outline="#0b0b0c", width=2,
                 )
             self.create_text(max(10, ox + 10), max(12, oy + 12), anchor="nw", text="BEFORE", fill="#f0f0f0", font=("Segoe UI", 9, "bold"))
-            self.create_text(min(cw - 10, ox + nw - 10), max(12, oy + 12), anchor="ne", text="AFTER", fill="#e07a38", font=("Segoe UI", 9, "bold"))
+            self.create_text(min(cw - 10, ox + nw - 10), max(12, oy + 12), anchor="ne", text="AFTER", fill="#3b82f6", font=("Segoe UI", 9, "bold"))
         elif self.view_mode == "original":
             self.create_text(max(10, ox + 10), max(12, oy + 12), anchor="nw", text="ORIGINAL SOURCE", fill="#f0b429", font=("Segoe UI", 9, "bold"))
         elif self.view_mode == "mask":

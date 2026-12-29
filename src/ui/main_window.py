@@ -44,6 +44,11 @@ from engine.image_engine import (
     upscale_2x,
 )
 from engine.pdf_engine import PDFDocumentHandler, detect_repeating_text_candidates
+from engine.watermark_engine import (
+    PLACEMENT_OPTIONS,
+    WATERMARK_COLORS,
+    apply_custom_watermark,
+)
 from ui.canvas_view import ResolveViewerCanvas
 
 ctk.set_appearance_mode("dark")
@@ -58,9 +63,9 @@ BG_CTRL_HOVER = "#363841"
 BORDER = "#2d2e35"
 SCROLL_BTN = "#2c2d34"
 SCROLL_HOVER = "#3d3f49"
-ACCENT = "#e07a38"
-ACCENT_HOVER = "#ee8d4d"
-CYAN = "#4da3d9"
+ACCENT = "#3b82f6"
+ACCENT_HOVER = "#60a5fa"
+CYAN = "#38bdf8"
 TXT = "#ececef"
 TXT_MUTED = "#90929b"
 TXT_DIM = "#60626b"
@@ -87,6 +92,7 @@ class WatermarkRemoverApp(ctk.CTk):
         self.media_items: List[Path] = []
         self._thumb_cache: Dict[str, ctk.CTkImage] = {}
         self.active_dock_tab: str = "CLEAN"
+        self.wm_logo_path: Optional[Path] = None
 
         self._build_ui()
         self.canvas.on_mask_change = self._on_mask_updated
@@ -97,6 +103,13 @@ class WatermarkRemoverApp(ctk.CTk):
         self._setup_drag_and_drop()
         self._switch_inspector_tab("CLEAN")
         self._set_status("READY  •  100% OFFLINE  •  DROP FILES OR CTRL+V TO PASTE")
+        self.after(60, self._maximize_window)
+
+    def _maximize_window(self) -> None:
+        try:
+            self.state("zoomed")
+        except Exception:
+            pass
 
     def _set_app_icon(self) -> None:
         try:
@@ -110,35 +123,35 @@ class WatermarkRemoverApp(ctk.CTk):
     # ── UI Construction ──────────────────────────────────────────────
     def _build_ui(self) -> None:
         # 1) Top Header Bar
-        header = ctk.CTkFrame(self, height=46, fg_color="#17171a", corner_radius=0)
+        header = ctk.CTkFrame(self, height=58, fg_color="#17171a", corner_radius=0)
         header.pack(fill="x", side="top")
         header.pack_propagate(False)
 
-        ctk.CTkLabel(header, text="●", font=("Segoe UI", 14, "bold"), text_color=ACCENT).pack(side="left", padx=(14, 6))
-        ctk.CTkLabel(header, text="WATERMARK STUDIO", font=("Segoe UI", 12, "bold"), text_color=TXT).pack(side="left", padx=(0, 12))
+        ctk.CTkLabel(header, text="●", font=("Segoe UI", 18, "bold"), text_color=ACCENT).pack(side="left", padx=(18, 8))
+        ctk.CTkLabel(header, text="WATERMARK STUDIO", font=("Segoe UI", 20, "bold"), text_color=TXT).pack(side="left", padx=(0, 16))
 
         self.file_pill = ctk.CTkLabel(
-            header, text="No Media", font=("Segoe UI", 11), text_color=TXT_MUTED,
-            fg_color="#23242a", corner_radius=5, padx=10, pady=3,
+            header, text="No Media", font=("Segoe UI", 11, "bold"), text_color=TXT_MUTED,
+            fg_color="#23242a", corner_radius=8, padx=12, pady=4,
         )
         self.file_pill.pack(side="left", padx=(0, 8))
 
         self.ai_badge = ctk.CTkLabel(
-            header, text="OFFLINE", font=("Segoe UI", 9, "bold"), text_color="#b7f5c4",
-            fg_color="#1c4427", corner_radius=5, padx=8, pady=3,
+            header, text="OFFLINE", font=("Segoe UI", 10, "bold"), text_color="#b7f5c4",
+            fg_color="#1c4427", corner_radius=8, padx=10, pady=4,
         )
         self.ai_badge.pack(side="left", padx=(0, 8))
 
         ctk.CTkButton(
-            header, text="EXPORT", width=84, height=28, corner_radius=5,
-            font=("Segoe UI", 10, "bold"), fg_color=ACCENT, hover_color=ACCENT_HOVER,
-            text_color="#111111", command=self.save_file,
-        ).pack(side="right", padx=(6, 14))
+            header, text="EXPORT", width=102, height=36, corner_radius=8,
+            font=("Segoe UI", 12, "bold"), fg_color=ACCENT, hover_color=ACCENT_HOVER,
+            text_color="#ffffff", command=self.save_file,
+        ).pack(side="right", padx=(8, 16))
 
-        ctk.CTkButton(header, text="Inspect", width=64, height=28, corner_radius=5, fg_color=BG_CTRL, hover_color=BG_CTRL_HOVER, command=self.show_metadata_popup).pack(side="right", padx=3)
-        ctk.CTkButton(header, text="Paste", width=58, height=28, corner_radius=5, fg_color=BG_CTRL, hover_color=BG_CTRL_HOVER, command=self.paste_from_clipboard).pack(side="right", padx=3)
-        ctk.CTkButton(header, text="Batch", width=58, height=28, corner_radius=5, fg_color=BG_CTRL, hover_color=BG_CTRL_HOVER, command=self.batch_clean_folder).pack(side="right", padx=3)
-        ctk.CTkButton(header, text="Open", width=64, height=28, corner_radius=5, fg_color="#263442", hover_color="#314457", text_color="#d6ecff", command=self.open_any_file).pack(side="right", padx=3)
+        ctk.CTkButton(header, text="Inspect", width=76, height=34, corner_radius=8, font=("Segoe UI", 12), fg_color=BG_CTRL, hover_color=BG_CTRL_HOVER, command=self.show_metadata_popup).pack(side="right", padx=4)
+        ctk.CTkButton(header, text="Paste", width=70, height=34, corner_radius=8, font=("Segoe UI", 12), fg_color=BG_CTRL, hover_color=BG_CTRL_HOVER, command=self.paste_from_clipboard).pack(side="right", padx=4)
+        ctk.CTkButton(header, text="Batch", width=70, height=34, corner_radius=8, font=("Segoe UI", 12), fg_color=BG_CTRL, hover_color=BG_CTRL_HOVER, command=self.batch_clean_folder).pack(side="right", padx=4)
+        ctk.CTkButton(header, text="Open", width=76, height=34, corner_radius=8, font=("Segoe UI", 12, "bold"), fg_color="#263442", hover_color="#314457", text_color="#d6ecff", command=self.open_any_file).pack(side="right", padx=4)
 
         ctk.CTkFrame(self, height=1, fg_color=BORDER, corner_radius=0).pack(fill="x", side="top")
 
@@ -158,23 +171,23 @@ class WatermarkRemoverApp(ctk.CTk):
 
         ctk.CTkFrame(self, height=1, fg_color=BORDER, corner_radius=0).pack(fill="x", side="bottom")
 
-        dock = ctk.CTkFrame(self, height=42, fg_color="#161619", corner_radius=0)
+        dock = ctk.CTkFrame(self, height=48, fg_color="#161619", corner_radius=0)
         dock.pack(fill="x", side="bottom")
         dock.pack_propagate(False)
         dock_center = ctk.CTkFrame(dock, fg_color="transparent")
         dock_center.pack(expand=True, fill="y")
 
         self.dock_buttons = {}
-        for tab in ("MEDIA", "CLEAN", "EDIT", "PDF", "EXPORT"):
+        for tab in ("MEDIA", "CLEAN", "MARK", "EDIT", "PDF", "EXPORT"):
             btn = ctk.CTkButton(
-                dock_center, text=tab, width=90, height=30, corner_radius=5,
-                font=("Segoe UI", 10, "bold"),
+                dock_center, text=tab, width=104, height=34, corner_radius=8,
+                font=("Segoe UI", 11, "bold"),
                 fg_color=BG_CARD if tab == "CLEAN" else "transparent",
                 hover_color="#25262d",
-                text_color=ACCENT if tab == "CLEAN" else TXT_MUTED,
+                text_color=ACCENT_HOVER if tab == "CLEAN" else TXT_MUTED,
                 command=lambda t=tab: self._on_dock_tab(t),
             )
-            btn.pack(side="left", padx=4, pady=6)
+            btn.pack(side="left", padx=5, pady=7)
             self.dock_buttons[tab] = btn
 
         ctk.CTkFrame(self, height=1, fg_color=BORDER, corner_radius=0).pack(fill="x", side="bottom")
@@ -184,15 +197,15 @@ class WatermarkRemoverApp(ctk.CTk):
         workspace.pack(fill="both", expand=True)
 
         # LEFT: Media Pool
-        left_panel = ctk.CTkFrame(workspace, width=230, fg_color=BG_PANEL, corner_radius=0)
+        left_panel = ctk.CTkFrame(workspace, width=242, fg_color=BG_PANEL, corner_radius=0)
         left_panel.pack(side="left", fill="y")
         left_panel.pack_propagate(False)
-        mp_hdr = ctk.CTkFrame(left_panel, height=32, fg_color="#141417", corner_radius=0)
+        mp_hdr = ctk.CTkFrame(left_panel, height=38, fg_color="#141417", corner_radius=0)
         mp_hdr.pack(fill="x")
         mp_hdr.pack_propagate(False)
-        ctk.CTkLabel(mp_hdr, text="MEDIA POOL", font=("Segoe UI", 9, "bold"), text_color=TXT_MUTED).pack(side="left", padx=10)
-        ctk.CTkButton(mp_hdr, text="Clear", width=42, height=20, corner_radius=4, font=("Segoe UI", 9), fg_color="transparent", hover_color=BG_CTRL, text_color=TXT_DIM, command=self.clear_media_pool).pack(side="right", padx=(0, 6))
-        ctk.CTkButton(mp_hdr, text="+ Add", width=46, height=20, corner_radius=4, font=("Segoe UI", 9, "bold"), fg_color=BG_CTRL, hover_color=BG_CTRL_HOVER, text_color=TXT, command=self.open_any_file).pack(side="right", padx=2)
+        ctk.CTkLabel(mp_hdr, text="MEDIA POOL", font=("Segoe UI", 11, "bold"), text_color=TXT_MUTED).pack(side="left", padx=12)
+        ctk.CTkButton(mp_hdr, text="Clear", width=46, height=24, corner_radius=6, font=("Segoe UI", 10), fg_color="transparent", hover_color=BG_CTRL, text_color=TXT_DIM, command=self.clear_media_pool).pack(side="right", padx=(0, 8))
+        ctk.CTkButton(mp_hdr, text="+ Add", width=54, height=24, corner_radius=6, font=("Segoe UI", 10, "bold"), fg_color=BG_CTRL, hover_color=BG_CTRL_HOVER, text_color=TXT, command=self.open_any_file).pack(side="right", padx=3)
 
         self.media_list_frame = ctk.CTkScrollableFrame(
             left_panel, fg_color=BG_PANEL, corner_radius=0,
@@ -204,32 +217,38 @@ class WatermarkRemoverApp(ctk.CTk):
         ctk.CTkFrame(workspace, width=1, fg_color=BORDER, corner_radius=0).pack(side="left", fill="y")
 
         # RIGHT: Inspector (tabbed frames — zero messy scrolling!)
-        inspector_outer = ctk.CTkFrame(workspace, width=308, fg_color=BG_PANEL, corner_radius=0)
+        inspector_outer = ctk.CTkFrame(workspace, width=338, fg_color=BG_PANEL, corner_radius=0)
         inspector_outer.pack(side="right", fill="y")
         inspector_outer.pack_propagate(False)
 
-        insp_hdr = ctk.CTkFrame(inspector_outer, height=32, fg_color="#141417", corner_radius=0)
+        insp_hdr = ctk.CTkFrame(inspector_outer, height=38, fg_color="#141417", corner_radius=0)
         insp_hdr.pack(fill="x")
         insp_hdr.pack_propagate(False)
-        ctk.CTkLabel(insp_hdr, text="INSPECTOR", font=("Segoe UI", 9, "bold"), text_color=TXT_MUTED).pack(side="left", padx=10)
+        ctk.CTkLabel(insp_hdr, text="INSPECTOR", font=("Segoe UI", 11, "bold"), text_color=TXT_MUTED).pack(side="left", padx=12)
         self.insp_seg = ctk.CTkSegmentedButton(
-            insp_hdr, values=["CLEAN", "EDIT", "PDF"], height=22,
+            insp_hdr, values=["CLEAN", "MARK", "EDIT", "PDF"], height=26, corner_radius=7,
             selected_color=BG_CTRL_HOVER, unselected_color="#1a1a1f",
-            text_color=TXT, font=("Segoe UI", 9, "bold"),
+            text_color=TXT, font=("Segoe UI", 10, "bold"),
             command=self._switch_inspector_tab,
         )
         self.insp_seg.set("CLEAN")
-        self.insp_seg.pack(side="right", padx=8, pady=5)
+        self.insp_seg.pack(side="right", padx=8, pady=6)
 
         self.inspector_body = ctk.CTkFrame(inspector_outer, fg_color=BG_PANEL, corner_radius=0)
-        self.inspector_body.pack(fill="both", expand=True, padx=8, pady=8)
+        self.inspector_body.pack(fill="both", expand=True, padx=10, pady=8)
 
-        # Build 3 clean Inspector tabs
+        # Build 4 clean Inspector tabs
         self.tab_clean = ctk.CTkFrame(self.inspector_body, fg_color="transparent")
+        self.tab_mark = ctk.CTkScrollableFrame(
+            self.inspector_body, fg_color="transparent", corner_radius=0,
+            scrollbar_button_color=SCROLL_BTN, scrollbar_button_hover_color=SCROLL_HOVER,
+            scrollbar_fg_color=BG_PANEL,
+        )
         self.tab_edit = ctk.CTkFrame(self.inspector_body, fg_color="transparent")
         self.tab_pdf = ctk.CTkFrame(self.inspector_body, fg_color="transparent")
 
         self._build_clean_tab(self.tab_clean)
+        self._build_mark_tab(self.tab_mark)
         self._build_edit_tab(self.tab_edit)
         self._build_pdf_tab(self.tab_pdf)
 
@@ -239,59 +258,59 @@ class WatermarkRemoverApp(ctk.CTk):
         viewer_col = ctk.CTkFrame(workspace, fg_color="#0e0e10", corner_radius=0)
         viewer_col.pack(side="left", fill="both", expand=True)
 
-        v_top = ctk.CTkFrame(viewer_col, height=34, fg_color="#151518", corner_radius=0)
+        v_top = ctk.CTkFrame(viewer_col, height=40, fg_color="#151518", corner_radius=0)
         v_top.pack(fill="x")
         v_top.pack_propagate(False)
         self.view_seg = ctk.CTkSegmentedButton(
-            v_top, values=["Processed", "Split", "Original", "Mask"], height=24,
+            v_top, values=["Processed", "Split", "Original", "Mask"], height=28, corner_radius=7,
             selected_color="#2f3038", selected_hover_color="#3b3d47",
             unselected_color="#1a1a1f", unselected_hover_color="#24252c",
-            text_color=TXT, font=("Segoe UI", 10), command=self._on_view_mode_change,
+            text_color=TXT, font=("Segoe UI", 11), command=self._on_view_mode_change,
         )
         self.view_seg.set("Processed")
-        self.view_seg.pack(side="left", padx=8, pady=5)
+        self.view_seg.pack(side="left", padx=10, pady=6)
 
         self.mask_eye_var = ctk.BooleanVar(value=True)
         ctk.CTkCheckBox(
-            v_top, text="Overlay", variable=self.mask_eye_var, font=("Segoe UI", 10),
-            text_color=TXT_MUTED, fg_color=ACCENT, checkbox_width=14, checkbox_height=14,
+            v_top, text="Overlay", variable=self.mask_eye_var, font=("Segoe UI", 11),
+            text_color=TXT_MUTED, fg_color=ACCENT, checkbox_width=16, checkbox_height=16, corner_radius=4,
             command=self._on_toggle_overlay,
-        ).pack(side="right", padx=10)
+        ).pack(side="right", padx=12)
         ctk.CTkButton(
-            v_top, text="Save Compare", width=92, height=22, corner_radius=4,
-            font=("Segoe UI", 9, "bold"), fg_color="#25262d", hover_color="#33353e",
-            text_color=ACCENT, command=self.export_compare_image,
-        ).pack(side="right", padx=6, pady=6)
+            v_top, text="Save Compare", width=106, height=26, corner_radius=7,
+            font=("Segoe UI", 10, "bold"), fg_color="#25262d", hover_color="#33353e",
+            text_color=ACCENT_HOVER, command=self.export_compare_image,
+        ).pack(side="right", padx=6, pady=7)
         self.res_label = ctk.CTkLabel(v_top, text="", font=("Segoe UI", 10), text_color=TXT_DIM)
         self.res_label.pack(side="right", padx=6)
 
         self.canvas = ResolveViewerCanvas(viewer_col)
         self.canvas.pack(fill="both", expand=True)
 
-        v_bot = ctk.CTkFrame(viewer_col, height=38, fg_color="#151518", corner_radius=0)
+        v_bot = ctk.CTkFrame(viewer_col, height=42, fg_color="#151518", corner_radius=0)
         v_bot.pack(fill="x")
         v_bot.pack_propagate(False)
         t_left = ctk.CTkFrame(v_bot, fg_color="transparent")
-        t_left.pack(side="left", padx=8)
-        ctk.CTkButton(t_left, text="−", width=26, height=24, corner_radius=4, fg_color=BG_CTRL, hover_color=BG_CTRL_HOVER, command=lambda: self.canvas.step_zoom(-0.2)).pack(side="left", padx=2)
-        self.zoom_label = ctk.CTkButton(t_left, text="FIT", width=50, height=24, corner_radius=4, font=("Segoe UI", 9, "bold"), fg_color="#222329", hover_color=BG_CTRL_HOVER, command=self.canvas.reset_zoom)
+        t_left.pack(side="left", padx=10)
+        ctk.CTkButton(t_left, text="−", width=30, height=28, corner_radius=7, font=("Segoe UI", 13, "bold"), fg_color=BG_CTRL, hover_color=BG_CTRL_HOVER, command=lambda: self.canvas.step_zoom(-0.2)).pack(side="left", padx=2)
+        self.zoom_label = ctk.CTkButton(t_left, text="FIT", width=54, height=28, corner_radius=7, font=("Segoe UI", 10, "bold"), fg_color="#222329", hover_color=BG_CTRL_HOVER, command=self.canvas.reset_zoom)
         self.zoom_label.pack(side="left", padx=2)
-        ctk.CTkButton(t_left, text="+", width=26, height=24, corner_radius=4, fg_color=BG_CTRL, hover_color=BG_CTRL_HOVER, command=lambda: self.canvas.step_zoom(0.2)).pack(side="left", padx=2)
+        ctk.CTkButton(t_left, text="+", width=30, height=28, corner_radius=7, font=("Segoe UI", 13, "bold"), fg_color=BG_CTRL, hover_color=BG_CTRL_HOVER, command=lambda: self.canvas.step_zoom(0.2)).pack(side="left", padx=2)
 
         t_center = ctk.CTkFrame(v_bot, fg_color="transparent")
         t_center.pack(expand=True)
-        ctk.CTkButton(t_center, text="◀|", width=34, height=24, corner_radius=4, fg_color=BG_CTRL, hover_color=BG_CTRL_HOVER, command=self.prev_page).pack(side="left", padx=3)
-        self.page_label = ctk.CTkLabel(t_center, text="01 / 01", font=("Consolas", 12, "bold"), text_color=ACCENT, width=82)
-        self.page_label.pack(side="left", padx=6)
-        ctk.CTkButton(t_center, text="|▶", width=34, height=24, corner_radius=4, fg_color=BG_CTRL, hover_color=BG_CTRL_HOVER, command=self.next_page).pack(side="left", padx=3)
+        ctk.CTkButton(t_center, text="◀|", width=38, height=28, corner_radius=7, font=("Segoe UI", 11), fg_color=BG_CTRL, hover_color=BG_CTRL_HOVER, command=self.prev_page).pack(side="left", padx=3)
+        self.page_label = ctk.CTkLabel(t_center, text="01 / 01", font=("Consolas", 13, "bold"), text_color=ACCENT_HOVER, width=88)
+        self.page_label.pack(side="left", padx=8)
+        ctk.CTkButton(t_center, text="|▶", width=38, height=28, corner_radius=7, font=("Segoe UI", 11), fg_color=BG_CTRL, hover_color=BG_CTRL_HOVER, command=self.next_page).pack(side="left", padx=3)
 
     def _build_clean_tab(self, parent) -> None:
         c_mask = self._card(parent, "MASK TOOLS")
         self.tool_seg = ctk.CTkSegmentedButton(
-            c_mask, values=["Brush", "Box", "Eraser"],
+            c_mask, values=["Brush", "Box", "Eraser"], corner_radius=8,
             selected_color=ACCENT, selected_hover_color=ACCENT_HOVER,
             unselected_color=BG_CTRL, unselected_hover_color=BG_CTRL_HOVER,
-            text_color=TXT, height=30, command=self._on_tool_change,
+            text_color=TXT, height=32, font=("Segoe UI", 11, "bold"), command=self._on_tool_change,
         )
         self.tool_seg.set("Brush")
         self.tool_seg.pack(fill="x", padx=10, pady=(4, 8))
@@ -311,8 +330,8 @@ class WatermarkRemoverApp(ctk.CTk):
 
         row_mc = ctk.CTkFrame(c_mask, fg_color="transparent")
         row_mc.pack(fill="x", padx=10, pady=(0, 10))
-        ctk.CTkButton(row_mc, text="Clear Mask", height=28, corner_radius=5, fg_color=BG_CTRL, hover_color=BG_CTRL_HOVER, command=self.clear_mask).pack(side="left", fill="x", expand=True, padx=(0, 3))
-        ctk.CTkButton(row_mc, text="Undo", height=28, corner_radius=5, width=68, fg_color=BG_CTRL, hover_color=BG_CTRL_HOVER, command=self.undo).pack(side="right", padx=(3, 0))
+        ctk.CTkButton(row_mc, text="Clear Mask", height=30, corner_radius=8, font=("Segoe UI", 11), fg_color=BG_CTRL, hover_color=BG_CTRL_HOVER, command=self.clear_mask).pack(side="left", fill="x", expand=True, padx=(0, 3))
+        ctk.CTkButton(row_mc, text="Undo", height=30, corner_radius=8, width=74, font=("Segoe UI", 11), fg_color=BG_CTRL, hover_color=BG_CTRL_HOVER, command=self.undo).pack(side="right", padx=(3, 0))
 
         c_auto = self._card(parent, "AUTO-DETECT")
         self.preset_var = ctk.StringVar(value="Light / White Text")
@@ -334,19 +353,19 @@ class WatermarkRemoverApp(ctk.CTk):
         self.sens_slider.set(0.5)
         self.sens_slider.pack(fill="x", padx=10, pady=(2, 8))
         ctk.CTkButton(
-            c_auto, text="DETECT MASK (CV)", height=30, corner_radius=5, font=("Segoe UI", 10, "bold"),
+            c_auto, text="DETECT MASK (CV)", height=32, corner_radius=8, font=("Segoe UI", 11, "bold"),
             fg_color="#293845", hover_color="#35495a", text_color="#d4ecff", command=self.run_auto_detect,
         ).pack(fill="x", padx=10, pady=(0, 6))
 
         self.ocr_kw_entry = ctk.CTkEntry(
-            c_auto, placeholder_text="OCR keyword filter (optional)",
-            fg_color="#16161a", border_color=BORDER, height=28,
+            c_auto, placeholder_text="OCR keyword filter (optional)", corner_radius=8,
+            fg_color="#16161a", border_color=BORDER, height=30, font=("Segoe UI", 11),
         )
         self.ocr_kw_entry.pack(fill="x", padx=10, pady=(0, 6))
         ctk.CTkButton(
-            c_auto, text="OCR AUTO-TEXT MASK", height=30, corner_radius=5, font=("Segoe UI", 10, "bold"),
+            c_auto, text="OCR AUTO-TEXT MASK", height=32, corner_radius=8, font=("Segoe UI", 11, "bold"),
             fg_color="#243a2c", hover_color="#2f4d3a", text_color="#c6f5d4", command=self.run_ocr_detect,
-        ).pack(fill="x", padx=10, pady=(0, 10))
+        ).pack(fill="x", padx=10, pady=(0, 8))
 
         c_eng = self._card(parent, "INPAINT ENGINE")
         self.engine_var = ctk.StringVar(value="Fast (OpenCV Telea)")
@@ -382,22 +401,22 @@ class WatermarkRemoverApp(ctk.CTk):
         ).pack(anchor="w", padx=10, pady=(0, 10))
 
         self.apply_btn = ctk.CTkButton(
-            c_eng, text="APPLY REMOVAL", height=38, corner_radius=6,
-            font=("Segoe UI", 11, "bold"), fg_color=ACCENT, hover_color=ACCENT_HOVER,
-            text_color="#111111", command=self.apply_removal,
+            c_eng, text="APPLY REMOVAL", height=40, corner_radius=8,
+            font=("Segoe UI", 12, "bold"), fg_color=ACCENT, hover_color=ACCENT_HOVER,
+            text_color="#ffffff", command=self.apply_removal,
         )
         self.apply_btn.pack(fill="x", padx=10, pady=(0, 6))
 
         row_after = ctk.CTkFrame(c_eng, fg_color="transparent")
         row_after.pack(fill="x", padx=10, pady=(0, 10))
         self.download_btn = ctk.CTkButton(
-            row_after, text="⬇ Download", height=28, corner_radius=5,
-            font=("Segoe UI", 10, "bold"), fg_color="#243a2c", hover_color="#2f4d3a",
+            row_after, text="⬇ Download", height=30, corner_radius=8,
+            font=("Segoe UI", 11, "bold"), fg_color="#243a2c", hover_color="#2f4d3a",
             text_color="#c6f5d4", command=self.download_current,
         )
         self.download_btn.pack(side="left", fill="x", expand=True, padx=(0, 4))
         ctk.CTkButton(
-            row_after, text="Reset", width=68, height=28, corner_radius=5,
+            row_after, text="Reset", width=68, height=28, corner_radius=8,
             fg_color=BG_CTRL, hover_color=BG_CTRL_HOVER, text_color=TXT_MUTED,
             command=self.reset_current,
         ).pack(side="right", padx=(4, 0))
@@ -406,20 +425,20 @@ class WatermarkRemoverApp(ctk.CTk):
         c_priv = self._card(parent, "PRIVACY REDACT (USE MASK)")
         r_p = ctk.CTkFrame(c_priv, fg_color="transparent")
         r_p.pack(fill="x", padx=10, pady=(6, 10))
-        ctk.CTkButton(r_p, text="Blur Mask", height=32, corner_radius=5, fg_color=BG_CTRL, hover_color=BG_CTRL_HOVER, command=self.apply_blur_mask).pack(side="left", fill="x", expand=True, padx=(0, 4))
-        ctk.CTkButton(r_p, text="Pixelate", height=32, corner_radius=5, fg_color=BG_CTRL, hover_color=BG_CTRL_HOVER, command=self.apply_pixelate_mask).pack(side="right", fill="x", expand=True, padx=(4, 0))
+        ctk.CTkButton(r_p, text="Blur Mask", height=32, corner_radius=8, fg_color=BG_CTRL, hover_color=BG_CTRL_HOVER, command=self.apply_blur_mask).pack(side="left", fill="x", expand=True, padx=(0, 4))
+        ctk.CTkButton(r_p, text="Pixelate", height=32, corner_radius=8, fg_color=BG_CTRL, hover_color=BG_CTRL_HOVER, command=self.apply_pixelate_mask).pack(side="right", fill="x", expand=True, padx=(4, 0))
 
         c_geo = self._card(parent, "GEOMETRY & UPSCALE")
         r_t = ctk.CTkFrame(c_geo, fg_color="transparent")
         r_t.pack(fill="x", padx=10, pady=(6, 6))
-        ctk.CTkButton(r_t, text="↺ 90°", height=30, corner_radius=5, fg_color=BG_CTRL, hover_color=BG_CTRL_HOVER, command=lambda: self._apply_edit(lambda im: rotate_image(im, False), "ROTATED 90° CCW")).pack(side="left", fill="x", expand=True, padx=(0, 3))
-        ctk.CTkButton(r_t, text="↻ 90°", height=30, corner_radius=5, fg_color=BG_CTRL, hover_color=BG_CTRL_HOVER, command=lambda: self._apply_edit(lambda im: rotate_image(im, True), "ROTATED 90° CW")).pack(side="left", fill="x", expand=True, padx=3)
-        ctk.CTkButton(r_t, text="Flip H", height=30, corner_radius=5, fg_color=BG_CTRL, hover_color=BG_CTRL_HOVER, command=lambda: self._apply_edit(lambda im: flip_image(im, True), "FLIPPED HORIZONTAL")).pack(side="right", fill="x", expand=True, padx=(3, 0))
+        ctk.CTkButton(r_t, text="↺ 90°", height=30, corner_radius=8, fg_color=BG_CTRL, hover_color=BG_CTRL_HOVER, command=lambda: self._apply_edit(lambda im: rotate_image(im, False), "ROTATED 90° CCW")).pack(side="left", fill="x", expand=True, padx=(0, 3))
+        ctk.CTkButton(r_t, text="↻ 90°", height=30, corner_radius=8, fg_color=BG_CTRL, hover_color=BG_CTRL_HOVER, command=lambda: self._apply_edit(lambda im: rotate_image(im, True), "ROTATED 90° CW")).pack(side="left", fill="x", expand=True, padx=3)
+        ctk.CTkButton(r_t, text="Flip H", height=30, corner_radius=8, fg_color=BG_CTRL, hover_color=BG_CTRL_HOVER, command=lambda: self._apply_edit(lambda im: flip_image(im, True), "FLIPPED HORIZONTAL")).pack(side="right", fill="x", expand=True, padx=(3, 0))
 
         r_u = ctk.CTkFrame(c_geo, fg_color="transparent")
         r_u.pack(fill="x", padx=10, pady=(0, 10))
-        ctk.CTkButton(r_u, text="Upscale 2×", height=30, corner_radius=5, fg_color="#293845", hover_color="#35495a", text_color="#d4ecff", command=lambda: self._apply_edit(upscale_2x, "UPSCALED 2×")).pack(side="left", fill="x", expand=True, padx=(0, 4))
-        ctk.CTkButton(r_u, text="Auto Trim", height=30, corner_radius=5, fg_color=BG_CTRL, hover_color=BG_CTRL_HOVER, command=lambda: self._apply_edit(auto_trim_borders, "TRIMMED BORDERS")).pack(side="right", fill="x", expand=True, padx=(4, 0))
+        ctk.CTkButton(r_u, text="Upscale 2×", height=30, corner_radius=8, fg_color="#293845", hover_color="#35495a", text_color="#d4ecff", command=lambda: self._apply_edit(upscale_2x, "UPSCALED 2×")).pack(side="left", fill="x", expand=True, padx=(0, 4))
+        ctk.CTkButton(r_u, text="Auto Trim", height=30, corner_radius=8, fg_color=BG_CTRL, hover_color=BG_CTRL_HOVER, command=lambda: self._apply_edit(auto_trim_borders, "TRIMMED BORDERS")).pack(side="right", fill="x", expand=True, padx=(4, 0))
 
         c_tone = self._card(parent, "COLOR / TONE GRADE")
         ctk.CTkLabel(c_tone, text="Exposure", font=("Segoe UI", 11), text_color=TXT_MUTED, anchor="w").pack(fill="x", padx=10, pady=(4, 0))
@@ -437,7 +456,7 @@ class WatermarkRemoverApp(ctk.CTk):
         self.shp_slider.set(0.0)
         self.shp_slider.pack(fill="x", padx=10, pady=(2, 10))
 
-        ctk.CTkButton(c_tone, text="APPLY TONE GRADE", height=34, corner_radius=5, font=("Segoe UI", 10, "bold"), fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color="#111111", command=self.apply_tone_grade).pack(fill="x", padx=10, pady=(0, 10))
+        ctk.CTkButton(c_tone, text="APPLY TONE GRADE", height=38, corner_radius=8, font=("Segoe UI", 11, "bold"), fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color="#ffffff", command=self.apply_tone_grade).pack(fill="x", padx=10, pady=(0, 10))
 
     def _build_pdf_tab(self, parent) -> None:
         c_pdf = self._card(parent, "LOSSLESS VECTOR CLEAN")
@@ -455,26 +474,224 @@ class WatermarkRemoverApp(ctk.CTk):
             font=("Segoe UI", 11), fg_color=ACCENT, hover_color=ACCENT_HOVER, checkbox_width=15, checkbox_height=15,
         ).pack(anchor="w", padx=10, pady=(0, 10))
 
-        ctk.CTkButton(c_pdf, text="CLEAN VECTOR TEXT", height=34, corner_radius=5, font=("Segoe UI", 10, "bold"), fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color="#111111", command=self.clean_pdf_text).pack(fill="x", padx=10, pady=(0, 6))
-        ctk.CTkButton(c_pdf, text="Strip Stamps & Annotations", height=30, corner_radius=5, fg_color=BG_CTRL, hover_color=BG_CTRL_HOVER, command=self.clean_pdf_annots).pack(fill="x", padx=10, pady=(0, 10))
+        ctk.CTkButton(c_pdf, text="CLEAN VECTOR TEXT", height=38, corner_radius=8, font=("Segoe UI", 11, "bold"), fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color="#ffffff", command=self.clean_pdf_text).pack(fill="x", padx=10, pady=(0, 6))
+        ctk.CTkButton(c_pdf, text="Strip Stamps & Annotations", height=30, corner_radius=8, fg_color=BG_CTRL, hover_color=BG_CTRL_HOVER, command=self.clean_pdf_annots).pack(fill="x", padx=10, pady=(0, 10))
 
         c_exp = self._card(parent, "PDF PAGE & FLATTEN TOOLS")
-        ctk.CTkButton(c_exp, text="Export Current Page → PNG", height=32, corner_radius=5, fg_color=BG_CTRL, hover_color=BG_CTRL_HOVER, command=self.export_page_png).pack(fill="x", padx=10, pady=(6, 6))
-        ctk.CTkButton(c_exp, text="Flatten PDF (Zero Hidden Layers)", height=32, corner_radius=5, fg_color="#293845", hover_color="#35495a", text_color="#d4ecff", command=self.flatten_pdf).pack(fill="x", padx=10, pady=(0, 10))
+        ctk.CTkButton(c_exp, text="Export Current Page → PNG", height=32, corner_radius=8, fg_color=BG_CTRL, hover_color=BG_CTRL_HOVER, command=self.export_page_png).pack(fill="x", padx=10, pady=(6, 6))
+        ctk.CTkButton(c_exp, text="Flatten PDF (Zero Hidden Layers)", height=32, corner_radius=8, fg_color="#293845", hover_color="#35495a", text_color="#d4ecff", command=self.flatten_pdf).pack(fill="x", padx=10, pady=(0, 10))
+
+    def _build_mark_tab(self, parent) -> None:
+        c_src = self._card(parent, "ADD CUSTOM WATERMARK")
+        self.wm_mode_seg = ctk.CTkSegmentedButton(
+            c_src, values=["Text", "Logo"], height=28,
+            selected_color=ACCENT, selected_hover_color=ACCENT_HOVER,
+            unselected_color=BG_CTRL, text_color=TXT,
+            command=self._on_wm_mode_change,
+        )
+        self.wm_mode_seg.set("Text")
+        self.wm_mode_seg.pack(fill="x", padx=10, pady=(4, 8))
+
+        self.wm_text_entry = ctk.CTkEntry(
+            c_src, placeholder_text="Watermark text (e.g. © Kanak)",
+            fg_color="#16161a", border_color=BORDER, height=30,
+        )
+        self.wm_text_entry.insert(0, "CONFIDENTIAL")
+        self.wm_text_entry.pack(fill="x", padx=10, pady=(0, 8))
+
+        self.wm_logo_row = ctk.CTkFrame(c_src, fg_color="transparent")
+        self.wm_logo_btn = ctk.CTkButton(
+            self.wm_logo_row, text="Choose Logo (PNG/JPG)...", height=28, corner_radius=8,
+            fg_color=BG_CTRL, hover_color=BG_CTRL_HOVER, command=self.choose_watermark_logo,
+        )
+        self.wm_logo_btn.pack(fill="x")
+        self.wm_logo_label = ctk.CTkLabel(
+            self.wm_logo_row, text="No logo selected", font=("Segoe UI", 9),
+            text_color=TXT_DIM, anchor="w",
+        )
+        self.wm_logo_label.pack(fill="x", pady=(2, 0))
+
+        c_pos = self._card(parent, "PLACEMENT & SECTION")
+        self.wm_place_var = ctk.StringVar(value="Full Page (Tiled)")
+        ctk.CTkOptionMenu(
+            c_pos, variable=self.wm_place_var, values=PLACEMENT_OPTIONS,
+            fg_color=BG_CTRL, button_color=BG_CTRL_HOVER, dropdown_fg_color=BG_CARD,
+            height=28, command=lambda _v: self.preview_custom_watermark(),
+        ).pack(fill="x", padx=10, pady=(4, 8))
+
+        ctk.CTkLabel(c_pos, text="Custom X / Y %  (for Custom mode)", font=("Segoe UI", 9), text_color=TXT_DIM, anchor="w").pack(fill="x", padx=10)
+        row_xy = ctk.CTkFrame(c_pos, fg_color="transparent")
+        row_xy.pack(fill="x", padx=10, pady=(2, 8))
+        self.wm_x_slider = ctk.CTkSlider(row_xy, from_=0, to=100, button_color=ACCENT, progress_color=ACCENT)
+        self.wm_x_slider.set(50)
+        self.wm_x_slider.pack(side="left", fill="x", expand=True, padx=(0, 4))
+        self.wm_y_slider = ctk.CTkSlider(row_xy, from_=0, to=100, button_color=CYAN, progress_color=CYAN)
+        self.wm_y_slider.set(50)
+        self.wm_y_slider.pack(side="right", fill="x", expand=True, padx=(4, 0))
+
+        c_sty = self._card(parent, "STYLE & DENSITY")
+        r_op = ctk.CTkFrame(c_sty, fg_color="transparent")
+        r_op.pack(fill="x", padx=10)
+        ctk.CTkLabel(r_op, text="Opacity", font=("Segoe UI", 10), text_color=TXT_MUTED).pack(side="left")
+        self.wm_op_val = ctk.CTkLabel(r_op, text="35%", font=("Segoe UI", 10, "bold"), text_color=TXT)
+        self.wm_op_val.pack(side="right")
+        self.wm_op_slider = ctk.CTkSlider(c_sty, from_=5, to=100, button_color=ACCENT, progress_color=ACCENT, command=lambda v: self.wm_op_val.configure(text=f"{int(v)}%"))
+        self.wm_op_slider.set(35)
+        self.wm_op_slider.pack(fill="x", padx=10, pady=(2, 6))
+
+        r_sz = ctk.CTkFrame(c_sty, fg_color="transparent")
+        r_sz.pack(fill="x", padx=10)
+        ctk.CTkLabel(r_sz, text="Size / Scale", font=("Segoe UI", 10), text_color=TXT_MUTED).pack(side="left")
+        self.wm_sz_val = ctk.CTkLabel(r_sz, text="14%", font=("Segoe UI", 10, "bold"), text_color=TXT)
+        self.wm_sz_val.pack(side="right")
+        self.wm_sz_slider = ctk.CTkSlider(c_sty, from_=4, to=60, button_color=ACCENT, progress_color=ACCENT, command=lambda v: self.wm_sz_val.configure(text=f"{int(v)}%"))
+        self.wm_sz_slider.set(14)
+        self.wm_sz_slider.pack(fill="x", padx=10, pady=(2, 6))
+
+        r_ang = ctk.CTkFrame(c_sty, fg_color="transparent")
+        r_ang.pack(fill="x", padx=10)
+        ctk.CTkLabel(r_ang, text="Angle", font=("Segoe UI", 10), text_color=TXT_MUTED).pack(side="left")
+        self.wm_ang_val = ctk.CTkLabel(r_ang, text="-30°", font=("Segoe UI", 10, "bold"), text_color=TXT)
+        self.wm_ang_val.pack(side="right")
+        self.wm_ang_slider = ctk.CTkSlider(c_sty, from_=-90, to=90, button_color=CYAN, progress_color=CYAN, command=lambda v: self.wm_ang_val.configure(text=f"{int(v)}°"))
+        self.wm_ang_slider.set(-30)
+        self.wm_ang_slider.pack(fill="x", padx=10, pady=(2, 6))
+
+        r_sp = ctk.CTkFrame(c_sty, fg_color="transparent")
+        r_sp.pack(fill="x", padx=10)
+        ctk.CTkLabel(r_sp, text="Tile Spacing", font=("Segoe UI", 10), text_color=TXT_MUTED).pack(side="left")
+        self.wm_sp_val = ctk.CTkLabel(r_sp, text="100%", font=("Segoe UI", 10, "bold"), text_color=TXT)
+        self.wm_sp_val.pack(side="right")
+        self.wm_sp_slider = ctk.CTkSlider(c_sty, from_=50, to=250, button_color=CYAN, progress_color=CYAN, command=lambda v: self.wm_sp_val.configure(text=f"{int(v)}%"))
+        self.wm_sp_slider.set(100)
+        self.wm_sp_slider.pack(fill="x", padx=10, pady=(2, 8))
+
+        r_col = ctk.CTkFrame(c_sty, fg_color="transparent")
+        r_col.pack(fill="x", padx=10, pady=(0, 8))
+        self.wm_color_var = ctk.StringVar(value="White")
+        ctk.CTkOptionMenu(
+            r_col, variable=self.wm_color_var, values=list(WATERMARK_COLORS.keys()),
+            width=110, height=26, fg_color=BG_CTRL, button_color=BG_CTRL_HOVER, dropdown_fg_color=BG_CARD,
+        ).pack(side="left")
+        self.wm_shadow_var = ctk.BooleanVar(value=True)
+        ctk.CTkCheckBox(
+            r_col, text="Drop Shadow", variable=self.wm_shadow_var,
+            font=("Segoe UI", 10), text_color=TXT_MUTED, fg_color=ACCENT, checkbox_width=14, checkbox_height=14,
+        ).pack(side="right")
+
+        r_act = ctk.CTkFrame(c_sty, fg_color="transparent")
+        r_act.pack(fill="x", padx=10, pady=(0, 6))
+        ctk.CTkButton(
+            r_act, text="Live Preview", height=30, corner_radius=8,
+            fg_color="#1e3250", hover_color="#27426b", text_color="#dbeafe",
+            command=self.preview_custom_watermark,
+        ).pack(side="left", fill="x", expand=True, padx=(0, 4))
+        ctk.CTkButton(
+            r_act, text="Clear", width=62, height=30, corner_radius=8,
+            fg_color=BG_CTRL, hover_color=BG_CTRL_HOVER, text_color=TXT_MUTED,
+            command=self.clear_watermark_preview,
+        ).pack(side="right", padx=(4, 0))
+
+        ctk.CTkButton(
+            c_sty, text="APPLY WATERMARK", height=36, corner_radius=6,
+            font=("Segoe UI", 11, "bold"), fg_color=ACCENT, hover_color=ACCENT_HOVER,
+            text_color="#ffffff", command=self.commit_custom_watermark,
+        ).pack(fill="x", padx=10, pady=(0, 10))
+
+    def _on_wm_mode_change(self, mode: str) -> None:
+        if mode == "Logo":
+            self.wm_text_entry.pack_forget()
+            self.wm_logo_row.pack(fill="x", padx=10, pady=(0, 8))
+        else:
+            self.wm_logo_row.pack_forget()
+            self.wm_text_entry.pack(fill="x", padx=10, pady=(0, 8))
+
+    def choose_watermark_logo(self) -> None:
+        path = filedialog.askopenfilename(
+            title="Choose Watermark Logo Image",
+            filetypes=[("Images", "*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff")],
+        )
+        if not path:
+            return
+        self.wm_logo_path = Path(path)
+        self.wm_logo_label.configure(text=self.wm_logo_path.name, text_color=CYAN)
+        self.preview_custom_watermark()
+
+    def _watermark_params(self) -> dict:
+        return dict(
+            mode=self.wm_mode_seg.get(),
+            text=self.wm_text_entry.get().strip() or "CONFIDENTIAL",
+            logo_path=self.wm_logo_path,
+            placement=self.wm_place_var.get(),
+            opacity=float(self.wm_op_slider.get()) / 100.0,
+            scale_pct=float(self.wm_sz_slider.get()),
+            angle=float(self.wm_ang_slider.get()),
+            spacing_pct=float(self.wm_sp_slider.get()),
+            color_name=self.wm_color_var.get(),
+            shadow=bool(self.wm_shadow_var.get()),
+            custom_x_pct=float(self.wm_x_slider.get()),
+            custom_y_pct=float(self.wm_y_slider.get()),
+        )
+
+    def preview_custom_watermark(self) -> None:
+        if self.image_curr is None:
+            return
+        params = self._watermark_params()
+        if params["mode"] == "Logo" and not params["logo_path"]:
+            self._set_status("CHOOSE A LOGO IMAGE FIRST")
+            return
+        preview = apply_custom_watermark(self.image_curr, **params)
+        self.canvas.set_image(preview, self.image_orig, keep_mask=True)
+        self._set_status(f"PREVIEW WATERMARK  ?  {params['placement']}  ({int(params['opacity']*100)}%)")
+
+    def clear_watermark_preview(self) -> None:
+        if self.image_curr is None:
+            return
+        self.canvas.set_image(self.image_curr, self.image_orig, keep_mask=True)
+        self._set_status("CLEARED WATERMARK PREVIEW")
+
+    def commit_custom_watermark(self) -> None:
+        if self.image_curr is None:
+            messagebox.showinfo("No Media", "Open, drop, or paste an image or PDF first.")
+            return
+        params = self._watermark_params()
+        if params["mode"] == "Logo" and not params["logo_path"]:
+            messagebox.showinfo("No Logo", "Choose a PNG/JPG/WebP logo file first.")
+            return
+        self.history.append(self.image_curr.copy())
+        if self.is_pdf and self.pdf and self.apply_all_var.get():
+            for idx in range(self.pdf.page_count):
+                p_img = self.pdf.render_page(idx, dpi=180)
+                self.pdf.set_edited_page(idx, apply_custom_watermark(p_img, **params))
+            self.image_curr = self.pdf.render_page(self.current_page_idx, dpi=180)
+            self._render_media_pool()
+            msg = f"WATERMARKED ALL {self.pdf.page_count} PDF PAGES"
+        else:
+            self.image_curr = apply_custom_watermark(self.image_curr, **params)
+            if self.is_pdf and self.pdf:
+                self.pdf.set_edited_page(self.current_page_idx, self.image_curr)
+                self._render_media_pool()
+            msg = f"WATERMARK APPLIED  ?  {params['placement']}"
+        self.canvas.set_image(self.image_curr, self.image_orig, keep_mask=False)
+        if self.auto_download_var.get():
+            saved = self.download_current(auto=True)
+            self._set_status(f"{msg}  ?  SAVED: {saved.name}" if saved else msg)
+        else:
+            self._set_status(msg)
 
     def _switch_inspector_tab(self, tab: str) -> None:
         self.insp_seg.set(tab)
-        for frame in (self.tab_clean, self.tab_edit, self.tab_pdf):
+        for frame in (self.tab_clean, self.tab_mark, self.tab_edit, self.tab_pdf):
             frame.pack_forget()
-        target = {"CLEAN": self.tab_clean, "EDIT": self.tab_edit, "PDF": self.tab_pdf}[tab]
+        target = {"CLEAN": self.tab_clean, "MARK": self.tab_mark, "EDIT": self.tab_edit, "PDF": self.tab_pdf}[tab]
         target.pack(fill="both", expand=True)
         for name, btn in self.dock_buttons.items():
-            btn.configure(fg_color=BG_CARD if name == tab else "transparent", text_color=ACCENT if name == tab else TXT_MUTED)
+            btn.configure(fg_color=BG_CARD if name == tab else "transparent", text_color=ACCENT_HOVER if name == tab else TXT_MUTED)
 
     def _card(self, parent, title: str) -> ctk.CTkFrame:
-        card = ctk.CTkFrame(parent, fg_color=BG_CARD, corner_radius=8, border_width=1, border_color=BORDER)
-        card.pack(fill="x", pady=(0, 10))
-        ctk.CTkLabel(card, text=title, font=("Segoe UI", 9, "bold"), text_color=TXT_MUTED, anchor="w").pack(fill="x", padx=12, pady=(9, 4))
+        card = ctk.CTkFrame(parent, fg_color=BG_CARD, corner_radius=12, border_width=1, border_color=BORDER)
+        card.pack(fill="x", pady=(0, 8))
+        ctk.CTkLabel(card, text=title, font=("Segoe UI", 10, "bold"), text_color="#b4b8c4", anchor="w").pack(fill="x", padx=12, pady=(8, 4))
         return card
 
     def _available_engines(self) -> List[str]:
@@ -584,7 +801,7 @@ class WatermarkRemoverApp(ctk.CTk):
                 edited = idx in self.pdf.edited_pages
                 tag = f"Page {idx + 1:02d}" + ("  •  CLEAN" if edited else "")
                 ctk.CTkButton(
-                    self.media_list_frame, text=tag, height=30, anchor="w", corner_radius=5,
+                    self.media_list_frame, text=tag, height=30, anchor="w", corner_radius=8,
                     font=("Segoe UI", 11, "bold" if active else "normal"),
                     fg_color="#2e231b" if active else "#1e1f24", hover_color="#382a20",
                     text_color=ACCENT if active else TXT,
