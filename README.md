@@ -56,23 +56,25 @@ A DaVinci Resolve-style Windows desktop app for removing watermarks, editing ima
 
 ```text
 WaterMark_Remover\
-├── app.py                      # App entry point
-├── run.bat                     # Quick launcher (Python 3.12)
+├── Watermark Studio.lnk        # Shortcut with custom app icon (launches EXE)
+├── run.bat                     # Quick launcher (runs standalone EXE)
 ├── build_exe.bat               # One-click PyInstaller standalone build
-├── run_tests.py                # 8/8 offline end-to-end verification tests
-├── requirements.txt            # Python dependencies
 ├── README.md                   # Project documentation
 ├── .gitignore                  # Excludes build/, dist/, *.spec & large model weights
 ├── assets\
 │   ├── app_icon.ico            # Custom multi-size Windows icon (16–256 px)
 │   ├── app_icon.png            # README logo (1024×1024)
 │   └── architecture.svg        # Pipeline diagram for README
-├── engine\
-│   ├── image_engine.py         # LaMa ONNX, RapidOCR, OpenCV, edits & EXIF scrub
-│   └── pdf_engine.py           # PyMuPDF lossless vector clean, flatten & deep scrub
-├── ui\
-│   ├── main_window.py          # DaVinci Resolve-style 3-pane desktop GUI
-│   └── canvas_view.py          # Interactive viewer, split wipe, mask overlay & zoom
+├── src\
+│   ├── app.py                  # App entry point
+│   ├── run_tests.py            # 8/8 offline end-to-end verification tests
+│   ├── requirements.txt        # Python dependencies
+│   ├── engine\
+│   │   ├── image_engine.py     # LaMa ONNX, RapidOCR, OpenCV, edits & EXIF scrub
+│   │   └── pdf_engine.py       # PyMuPDF lossless vector clean, flatten & deep scrub
+│   └── ui\
+│       ├── main_window.py      # DaVinci Resolve-style 3-pane desktop GUI
+│       └── canvas_view.py      # Interactive viewer, split wipe, mask overlay & zoom
 └── models\
     └── lama_fp32.onnx          # Local AI model (208 MB, Apache 2.0, gitignored)
 ```
