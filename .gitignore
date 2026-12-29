@@ -1,22 +1,24 @@
-# Python
+# Build & packaging outputs
+build/
+dist/
+*.spec
 __pycache__/
 *.py[cod]
-*$py.class
-*.so
 .venv/
 venv/
 ENV/
-build/
-dist/
-*.egg-info/
 
-# IDE & OS
+# IDE, OS & Shortcuts
 .idea/
 .vscode/
 *.swp
 *.swo
 .DS_Store
 Thumbs.db
+*.lnk
 
-# Windows / PowerShell artifacts
+# Local system artifacts
 Microsoft/
+
+# Large local AI model binaries (optional attachment)
+models/*.onnx

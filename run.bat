@@ -1,9 +1,13 @@
 @echo off
-title Offline Watermark Remover
+title Watermark Studio
 cd /d "%~dp0"
-"C:\Users\kanak\AppData\Local\Programs\Python\Python312\python.exe" app.py
+if exist "dist\WatermarkStudio\WatermarkStudio.exe" (
+    start "" "dist\WatermarkStudio\WatermarkStudio.exe"
+    exit /b 0
+)
+"C:\Users\kanak\AppData\Local\Programs\Python\Python312\python.exe" src\app.py
 if errorlevel 1 (
     echo.
-    echo App exited with an error. Check packages in Python 3.12.
+    echo App exited with an error.
     pause
 )
